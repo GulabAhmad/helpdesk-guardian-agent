@@ -1,0 +1,7 @@
+{
+  "vpn":       {"status": "degraded",    "note": "Intermittent disconnects for remote users; fix in progress."},
+  "email":     {"status": "operational", "note": "All mail services running normally."},
+  "internet":  {"status": "outage",      "note": "Finance floor switch failure; Network Team on site."},
+  "hr_portal": {"status": "operational", "note": "Running normally."},
+  "printer":   {"status": "operational", "note": "All printers online."}
+}

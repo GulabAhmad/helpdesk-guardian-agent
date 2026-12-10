@@ -1,0 +1,10 @@
+[
+  {"employee_id": "EMP-101", "name": "Ali Raza",      "department": "Sales",       "email": "ali.raza@example.com",      "devices": ["LAP-2001", "PHN-3001"]},
+  {"employee_id": "EMP-102", "name": "Sara Khan",     "department": "HR",          "email": "sara.khan@example.com",     "devices": ["LAP-2002"]},
+  {"employee_id": "EMP-103", "name": "Usman Tariq",   "department": "Engineering", "email": "usman.tariq@example.com",   "devices": ["LAP-2003", "MON-4001"]},
+  {"employee_id": "EMP-104", "name": "Ayesha Malik",  "department": "Marketing",   "email": "ayesha.malik@example.com",  "devices": ["LAP-2004"]},
+  {"employee_id": "EMP-105", "name": "Bilal Ahmed",   "department": "Finance",     "email": "bilal.ahmed@example.com",   "devices": ["LAP-2005"]},
+  {"employee_id": "EMP-106", "name": "Hina Javed",    "department": "Finance",     "email": "hina.javed@example.com",    "devices": ["DSK-5001"]},
+  {"employee_id": "EMP-107", "name": "Faisal Qureshi","department": "Admin",       "email": "faisal.qureshi@example.com","devices": ["DSK-5002"]},
+  {"employee_id": "EMP-108", "name": "Zainab Noor",   "department": "Engineering", "email": "zainab.noor@example.com",   "devices": []}
+]

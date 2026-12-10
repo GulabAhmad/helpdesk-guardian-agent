@@ -1,0 +1,15 @@
+# Core agent stack
+langchain-core>=0.3
+langchain>=0.3
+langgraph>=0.2
+pydantic>=2.7
+# Pinned: ormsgpack 1.13.x DLL is blocked by Windows Smart App Control on some PCs
+ormsgpack==1.12.2
+
+# Notebook + graph diagram
+jupyter
+ipykernel
+grandalf          # ASCII graph drawing fallback (offline)
+
+# Optional: only needed if you later switch to a live model
+python-dotenv
