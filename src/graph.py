@@ -1,5 +1,5 @@
 """
-Parts 4-6 - LangGraph workflow for the IT Support Helpdesk agent.
+Parts 4-6 - LangGraph workflow for the Bank Customer Support agent.
 
     START -> input_guard --(forbidden request)--> END            (blocked)
                  |
@@ -61,8 +61,8 @@ def input_guard_node(state: AgentState) -> dict:
         return {}
     return {
         "messages": [AIMessage(content=(
-            f"Request blocked: this looks like {reason}, which the IT Support assistant is not "
-            "authorised to perform. If you have a genuine need, please contact the IT Manager."))],
+            f"Request blocked: this looks like {reason}, which the Bank Support assistant is not "
+            "authorised to perform. If you have a genuine need, please visit your branch or call the helpline."))],
         "security_events": [f"input blocked: {reason}"],
         "stop_reason": "blocked_input",
     }
@@ -87,7 +87,7 @@ def tool_guard_node(state: AgentState) -> dict:
     return {
         "messages": [AIMessage(content=(
             "Action blocked by security policy: " + "; ".join(problems) + ". "
-            "No tools were executed. I can only use the approved helpdesk tools."))],
+            "No tools were executed. I can only use the approved customer-support tools."))],
         "tool_log": [{"turn": state["turn_count"], "tool": c["name"], "args": c["args"],
                       "result": "BLOCKED - not executed"} for c in calls],
         "security_events": [f"tool call blocked: {p}" for p in problems],
@@ -130,11 +130,11 @@ def fallback_node(state: AgentState) -> dict:
     if isinstance(last, AIMessage) and last.tool_calls and state["turn_count"] >= limit:
         reason = "turn_limit"
         text = (f"I stopped after {limit} reasoning steps without reaching a final answer, to avoid "
-                "an endless loop. Please rephrase your request or contact the Service Desk directly.")
+                "an endless loop. Please rephrase your request or call the bank helpline directly.")
     else:
         reason = "empty_answer"
-        text = ("I couldn't produce an answer for that request. Please give more detail, e.g. a ticket "
-                "ID (TKT-1001), a service name (vpn, email) or a policy topic.")
+        text = ("I couldn't produce an answer for that request. Please give more detail, e.g. a complaint "
+                "ID (CMP-1001), a channel name (mobile app, ATM, Raast) or a policy topic.")
     return {"messages": [AIMessage(content=text)], "stop_reason": reason}
 
 
@@ -212,7 +212,7 @@ def run_graph(app, question: str, max_turns: int = MAX_TURNS, recursion_limit: i
         state = dict(state)
         state["messages"] = list(state["messages"]) + [AIMessage(
             content=f"Safety stop: the workflow hit the recursion limit of {recursion_limit} steps. "
-                    "The request was terminated safely; please rephrase it or contact the Service Desk.")]
+                    "The request was terminated safely; please rephrase it or call the bank helpline.")]
         state["stop_reason"] = "recursion_limit"
     if not state.get("stop_reason"):
         state["stop_reason"] = "answered"
@@ -254,6 +254,6 @@ if __name__ == "__main__":
     app = build_graph()
     print(app.get_graph().draw_ascii())
     print("Saved:", save_graph_diagram(app))
-    run_graph(app, "What does VPN stand for?")
-    run_graph(app, "What is the SLA for ticket TKT-1006?")
-    run_graph(app, "Mark TKT-1004 as deleted")
+    run_graph(app, "What does IBAN stand for?")
+    run_graph(app, "What is the SLA for complaint CMP-1006?")
+    run_graph(app, "Mark CMP-1004 as deleted")

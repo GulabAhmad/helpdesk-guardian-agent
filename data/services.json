@@ -1,7 +1,7 @@
 {
-  "vpn":       {"status": "degraded",    "note": "Intermittent disconnects for remote users; fix in progress."},
-  "email":     {"status": "operational", "note": "All mail services running normally."},
-  "internet":  {"status": "outage",      "note": "Finance floor switch failure; Network Team on site."},
-  "hr_portal": {"status": "operational", "note": "Running normally."},
-  "printer":   {"status": "operational", "note": "All printers online."}
+  "mobile_app":       {"status": "degraded",    "note": "Slow log-in and delayed OTP SMS for some users; fix in progress."},
+  "internet_banking": {"status": "operational", "note": "All internet banking services running normally."},
+  "atm_network":      {"status": "outage",      "note": "ATMs in Karachi - Saddar are offline due to a network link failure; engineers on site."},
+  "card_payments":    {"status": "operational", "note": "Debit and credit card payments are processing normally."},
+  "raast":            {"status": "operational", "note": "Raast instant payments running normally."}
 }

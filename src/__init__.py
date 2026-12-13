@@ -1,1 +1,1 @@
-"""IT Support Helpdesk multi-tool agent (Module 7)."""
+"""Bank Customer Support multi-tool agent (Module 7)."""

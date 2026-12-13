@@ -1,0 +1,10 @@
+[
+  {"customer_id": "CUS-101", "name": "Ali Raza",       "branch": "Lahore - Gulberg",     "email": "ali.raza@example.com",       "phone": "+92-300-*****21", "accounts": ["PK**-****-****-4521 (savings)", "PK**-****-****-7710 (current)"], "kyc_status": "verified"},
+  {"customer_id": "CUS-102", "name": "Sara Khan",      "branch": "Karachi - Clifton",    "email": "sara.khan@example.com",      "phone": "+92-321-*****84", "accounts": ["PK**-****-****-3302 (savings)"], "kyc_status": "verified"},
+  {"customer_id": "CUS-103", "name": "Usman Tariq",    "branch": "Islamabad - F-7",      "email": "usman.tariq@example.com",    "phone": "+92-333-*****09", "accounts": ["PK**-****-****-9014 (current)", "PK**-****-****-1188 (fixed deposit)"], "kyc_status": "verified"},
+  {"customer_id": "CUS-104", "name": "Ayesha Malik",   "branch": "Lahore - DHA",         "email": "ayesha.malik@example.com",   "phone": "+92-345-*****56", "accounts": ["PK**-****-****-6620 (savings)"], "kyc_status": "pending"},
+  {"customer_id": "CUS-105", "name": "Bilal Ahmed",    "branch": "Faisalabad - Main",    "email": "bilal.ahmed@example.com",    "phone": "+92-301-*****73", "accounts": ["PK**-****-****-2457 (savings)"], "kyc_status": "verified"},
+  {"customer_id": "CUS-106", "name": "Hina Javed",     "branch": "Karachi - Saddar",     "email": "hina.javed@example.com",     "phone": "+92-322-*****40", "accounts": ["PK**-****-****-8831 (current)"], "kyc_status": "verified"},
+  {"customer_id": "CUS-107", "name": "Faisal Qureshi", "branch": "Multan - Cantt",       "email": "faisal.qureshi@example.com", "phone": "+92-334-*****12", "accounts": ["PK**-****-****-5009 (savings)"], "kyc_status": "expired"},
+  {"customer_id": "CUS-108", "name": "Zainab Noor",    "branch": "Peshawar - University Road", "email": "zainab.noor@example.com", "phone": "+92-346-*****95", "accounts": [], "kyc_status": "pending"}
+]
