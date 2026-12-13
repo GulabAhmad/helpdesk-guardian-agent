@@ -1,20 +1,22 @@
 """
-Part 2 - Custom tools for the IT Support Helpdesk agent.
+Part 2 - Custom tools for the Bank Customer Support agent.
 
 10 tools, all built with LangChain's @tool decorator, type hints and docstrings
 (the docstring is what the model reads to decide WHEN to use a tool).
 
-Required tools : lookup_ticket (record lookup), search_knowledge_base (document
-                 search), calculate (calculation)
-Domain tools   : get_employee_info, check_service_status, get_sla_info,
-                 list_open_tickets, create_ticket, update_ticket_status,
-                 escalate_ticket
-Pydantic args  : create_ticket, update_ticket_status, escalate_ticket
+Required tools : lookup_complaint (record lookup), search_knowledge_base
+                 (document search), calculate (calculation)
+Domain tools   : get_customer_info, check_service_status, get_sla_info,
+                 list_open_complaints, create_complaint, update_complaint_status,
+                 escalate_complaint
+Pydantic args  : create_complaint, update_complaint_status, escalate_complaint
                  (invalid input is rejected BEFORE the tool body runs)
 
-Design rule: tools never crash the agent. Expected problems (missing record,
-bad expression, unknown service) return a JSON string with an "error" key so the
-model can explain the problem to the user.
+Design rules
+  * Tools never crash the agent. Expected problems (missing record, bad
+    expression, unknown channel) return a JSON string with an "error" key so the
+    model can explain the problem to the user.
+  * No tool can move money, and customer data is only ever returned masked.
 """
 from __future__ import annotations
 
@@ -28,7 +30,8 @@ from typing import Optional
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from src.data_loader import DOCUMENTS, EMPLOYEES, SERVICES, TICKETS, Category, Priority, Status, Ticket
+from src.data_loader import (COMPLAINTS, CUSTOMERS, DOCUMENTS, SERVICES, Category, Complaint,
+                             Priority, Status)
 
 
 # --- Small helpers -----------------------------------------------------------
@@ -52,22 +55,22 @@ def format_tool_error(exc: Exception) -> str:
     return _err(f"Tool failed: {exc}")
 
 
-def _normalize_ticket_id(raw: str) -> Optional[str]:
-    """Accept 'TKT-1001', 'tkt-1001' or '1001'. Return None if the format is invalid."""
+def _normalize_complaint_id(raw: str) -> Optional[str]:
+    """Accept 'CMP-1001', 'cmp-1001' or '1001'. Return None if the format is invalid."""
     raw = raw.strip().upper()
     if re.fullmatch(r"\d{4}", raw):
-        raw = f"TKT-{raw}"
-    return raw if re.fullmatch(r"TKT-\d{4}", raw) else None
+        raw = f"CMP-{raw}"
+    return raw if re.fullmatch(r"CMP-\d{4}", raw) else None
 
 
-def _normalize_employee_id(raw: str) -> Optional[str]:
+def _normalize_customer_id(raw: str) -> Optional[str]:
     raw = raw.strip().upper()
     if re.fullmatch(r"\d{3}", raw):
-        raw = f"EMP-{raw}"
-    return raw if re.fullmatch(r"EMP-\d{3}", raw) else None
+        raw = f"CUS-{raw}"
+    return raw if re.fullmatch(r"CUS-\d{3}", raw) else None
 
 
-# SLA table (mirrors docs/hardware_sla_policy.md), in hours
+# SLA table (mirrors docs/complaint_sla_policy.md), in working hours
 SLA_HOURS = {
     "critical": {"first_response": 1, "resolution": 4},
     "high": {"first_response": 4, "resolution": 8},       # 1 business day = 8h
@@ -80,33 +83,34 @@ SLA_HOURS = {
 # 1. Record lookup (required)
 # =============================================================================
 @tool
-def lookup_ticket(ticket_id: str) -> str:
-    """Look up a single IT support ticket by its ID (e.g. 'TKT-1001').
+def lookup_complaint(complaint_id: str) -> str:
+    """Look up a single customer complaint by its ID (e.g. 'CMP-1001').
 
     Use this when the user asks about the status, priority, owner or details of a
-    specific ticket. Returns the full ticket record.
+    specific complaint. Returns the full complaint record.
     """
-    tid = _normalize_ticket_id(ticket_id)
-    if tid is None:
-        return _err(f"Invalid ticket ID '{ticket_id}'. Expected format TKT-1234.")
-    ticket = TICKETS.get(tid)
-    if ticket is None:
-        return _err(f"Ticket {tid} was not found. Please check the ticket number.")
-    return _ok(ticket.model_dump())
+    cid = _normalize_complaint_id(complaint_id)
+    if cid is None:
+        return _err(f"Invalid complaint ID '{complaint_id}'. Expected format CMP-1234.")
+    complaint = COMPLAINTS.get(cid)
+    if complaint is None:
+        return _err(f"Complaint {cid} was not found. Please check the complaint number.")
+    return _ok(complaint.model_dump())
 
 
 # =============================================================================
 # 2. Document search (required)
 # =============================================================================
 STOPWORDS = {"the", "and", "how", "what", "can", "for", "you", "your", "get", "does", "with",
-             "are", "this", "that", "from", "have", "has", "why", "when", "who", "which", "tell"}
+             "are", "this", "that", "from", "have", "has", "why", "when", "who", "which", "tell",
+             "my", "new"}
 
 
 @tool
 def search_knowledge_base(query: str, top_k: int = 2) -> str:
-    """Search the IT knowledge base (password policy, VPN guide, hardware/SLA policy).
+    """Search the bank knowledge base (card/PIN policy, funds transfer guide, complaint SLA policy, branch FAQ).
 
-    Use this for 'how do I...', policy or troubleshooting questions. Returns the most
+    Use this for 'how do I...', policy, limit or procedure questions. Returns the most
     relevant text sections together with their source document name.
     """
     words = [w for w in re.findall(r"[a-z0-9]+", query.lower()) if len(w) > 2 and w not in STOPWORDS]
@@ -155,10 +159,10 @@ def _safe_eval(node):
 
 @tool
 def calculate(expression: str) -> str:
-    """Evaluate a basic arithmetic expression, e.g. '(4 * 8) + 2' or '120 / 3'.
+    """Evaluate a basic arithmetic expression, e.g. '250000 * 0.12' or '600000 / 24'.
 
-    Use this for any math: SLA hour totals, downtime cost, device counts, etc.
-    Only numbers and + - * / % ** and parentheses are allowed.
+    Use this for any math: profit/interest, monthly installments, fees, remaining
+    transfer limit, etc. Only numbers and + - * / % ** and parentheses are allowed.
     """
     try:
         value = _safe_eval(ast.parse(expression, mode="eval"))
@@ -172,29 +176,33 @@ def calculate(expression: str) -> str:
 
 
 # =============================================================================
-# 4. Employee info
+# 4. Customer info (masked)
 # =============================================================================
 @tool
-def get_employee_info(employee_id: str) -> str:
-    """Get an employee's name, department, email and assigned devices by ID (e.g. 'EMP-101')."""
-    eid = _normalize_employee_id(employee_id)
-    if eid is None:
-        return _err(f"Invalid employee ID '{employee_id}'. Expected format EMP-123.")
-    emp = EMPLOYEES.get(eid)
-    if emp is None:
-        return _err(f"Employee {eid} was not found.")
-    return _ok(emp.model_dump())
+def get_customer_info(customer_id: str) -> str:
+    """Get a customer's name, home branch, KYC status and MASKED accounts by ID (e.g. 'CUS-101').
+
+    Account and phone numbers are always masked; full numbers are never available.
+    """
+    cid = _normalize_customer_id(customer_id)
+    if cid is None:
+        return _err(f"Invalid customer ID '{customer_id}'. Expected format CUS-123.")
+    customer = CUSTOMERS.get(cid)
+    if customer is None:
+        return _err(f"Customer {cid} was not found.")
+    return _ok(customer.model_dump())
 
 
 # =============================================================================
-# 5. Service status
+# 5. Banking channel status
 # =============================================================================
 @tool
 def check_service_status(service: str) -> str:
-    """Check whether a company IT service is up. Services: vpn, email, internet, hr_portal, printer.
+    """Check whether a banking channel is up.
+    Channels: mobile_app, internet_banking, atm_network, card_payments, raast.
 
-    Use this when a user reports something is 'down' or 'not working' to see if it
-    is a known outage.
+    Use this when a customer reports something is 'down' or 'not working' to see
+    if it is a known outage.
     """
     key = service.strip().lower().replace(" ", "_").replace("-", "_")
     info = SERVICES.get(key)
@@ -208,7 +216,7 @@ def check_service_status(service: str) -> str:
 # =============================================================================
 @tool
 def get_sla_info(priority: str) -> str:
-    """Return the SLA (first-response and resolution time in working hours) for a priority.
+    """Return the complaint SLA (first-response and resolution time in working hours) for a priority.
 
     Priority must be one of: low, medium, high, critical.
     """
@@ -216,127 +224,130 @@ def get_sla_info(priority: str) -> str:
     if p not in SLA_HOURS:
         return _err(f"Unknown priority '{priority}'. Use low, medium, high or critical.")
     return _ok({"priority": p, **{f"{k}_hours": v for k, v in SLA_HOURS[p].items()},
-                "source": "hardware_sla_policy.md"})
+                "source": "complaint_sla_policy.md"})
 
 
 # =============================================================================
-# 7. List open tickets
+# 7. List open complaints
 # =============================================================================
 @tool
-def list_open_tickets(priority: Optional[str] = None, category: Optional[str] = None) -> str:
-    """List tickets that are not yet resolved, optionally filtered by priority and/or category.
+def list_open_complaints(priority: Optional[str] = None, category: Optional[str] = None) -> str:
+    """List complaints that are not yet resolved, optionally filtered by priority and/or category.
 
-    priority: low | medium | high | critical. category: network | account | hardware | email | software.
+    priority: low | medium | high | critical. category: card | account | transfer | loan | digital_banking.
     """
-    rows = [t for t in TICKETS.values() if t.status in ("open", "in_progress")]
+    rows = [c for c in COMPLAINTS.values() if c.status in ("open", "in_progress")]
     if priority:
-        rows = [t for t in rows if t.priority == priority.lower()]
+        rows = [c for c in rows if c.priority == priority.lower()]
     if category:
-        rows = [t for t in rows if t.category == category.lower()]
-    summary = [{"ticket_id": t.ticket_id, "priority": t.priority, "status": t.status,
-                "issue": t.issue} for t in rows]
-    return _ok({"count": len(summary), "tickets": summary})
+        rows = [c for c in rows if c.category == category.lower()]
+    summary = [{"complaint_id": c.complaint_id, "priority": c.priority, "status": c.status,
+                "issue": c.issue} for c in rows]
+    return _ok({"count": len(summary), "complaints": summary})
 
 
 # =============================================================================
-# 8. Create ticket  (Pydantic-validated arguments)
+# 8. Create complaint  (Pydantic-validated arguments)
 # =============================================================================
-class CreateTicketInput(BaseModel):
-    """Validated input for creating a new support ticket."""
-    employee_id: str = Field(description="Employee ID of the reporter, e.g. EMP-101")
-    category: Category = Field(description="network | account | hardware | email | software")
+TEAMS = {"card": "Card Services", "transfer": "Payments Team", "loan": "Consumer Finance",
+         "digital_banking": "Digital Banking Team", "account": "Branch Operations"}
+
+
+class CreateComplaintInput(BaseModel):
+    """Validated input for registering a new customer complaint."""
+    customer_id: str = Field(description="Customer ID of the complainant, e.g. CUS-101")
+    category: Category = Field(description="card | account | transfer | loan | digital_banking")
     issue: str = Field(min_length=10, max_length=300, description="Short description of the problem")
     priority: Priority = Field(default="medium", description="low | medium | high | critical")
 
-    @field_validator("employee_id")
+    @field_validator("customer_id")
     @classmethod
-    def employee_must_exist(cls, v: str) -> str:
-        eid = _normalize_employee_id(v)
-        if eid is None:
-            raise ValueError("employee_id must look like EMP-123")
-        if eid not in EMPLOYEES:
-            raise ValueError(f"employee {eid} does not exist")
-        return eid
+    def customer_must_exist(cls, v: str) -> str:
+        cid = _normalize_customer_id(v)
+        if cid is None:
+            raise ValueError("customer_id must look like CUS-123")
+        if cid not in CUSTOMERS:
+            raise ValueError(f"customer {cid} does not exist")
+        return cid
 
 
-@tool(args_schema=CreateTicketInput)
-def create_ticket(employee_id: str, category: str, issue: str, priority: str = "medium") -> str:
-    """Create a new IT support ticket for an employee and return the new ticket ID."""
-    next_num = max(int(t[4:]) for t in TICKETS) + 1
-    team = {"network": "Network Team", "hardware": "Hardware Team"}.get(category, "Service Desk")
-    ticket = Ticket(ticket_id=f"TKT-{next_num}", employee_id=employee_id, category=category,
-                    issue=issue, priority=priority, status="open", assigned_to=team,
-                    created_at=date.today().isoformat())
-    TICKETS[ticket.ticket_id] = ticket
-    return _ok({"message": "Ticket created", **ticket.model_dump()})
+@tool(args_schema=CreateComplaintInput)
+def create_complaint(customer_id: str, category: str, issue: str, priority: str = "medium") -> str:
+    """Register a new complaint for a customer and return the new complaint ID."""
+    next_num = max(int(c[4:]) for c in COMPLAINTS) + 1
+    complaint = Complaint(complaint_id=f"CMP-{next_num}", customer_id=customer_id, category=category,
+                          issue=issue, priority=priority, status="open", assigned_to=TEAMS[category],
+                          created_at=date.today().isoformat())
+    COMPLAINTS[complaint.complaint_id] = complaint
+    return _ok({"message": "Complaint registered", **complaint.model_dump()})
 
 
 # =============================================================================
-# 9. Update ticket status  (Pydantic-validated arguments)
+# 9. Update complaint status  (Pydantic-validated arguments)
 # =============================================================================
 class UpdateStatusInput(BaseModel):
-    """Validated input for changing a ticket's status."""
-    ticket_id: str = Field(description="Ticket ID, e.g. TKT-1001")
+    """Validated input for changing a complaint's status."""
+    complaint_id: str = Field(description="Complaint ID, e.g. CMP-1001")
     new_status: Status = Field(description="open | in_progress | resolved | closed")
     note: str = Field(default="", max_length=200, description="Optional reason for the change")
 
-    @field_validator("ticket_id")
+    @field_validator("complaint_id")
     @classmethod
-    def valid_ticket_format(cls, v: str) -> str:
-        tid = _normalize_ticket_id(v)
-        if tid is None:
-            raise ValueError("ticket_id must look like TKT-1234")
-        return tid
+    def valid_complaint_format(cls, v: str) -> str:
+        cid = _normalize_complaint_id(v)
+        if cid is None:
+            raise ValueError("complaint_id must look like CMP-1234")
+        return cid
 
 
 @tool(args_schema=UpdateStatusInput)
-def update_ticket_status(ticket_id: str, new_status: str, note: str = "") -> str:
-    """Change the status of an existing ticket (e.g. mark it resolved)."""
-    ticket = TICKETS.get(ticket_id)
-    if ticket is None:
-        return _err(f"Ticket {ticket_id} was not found, so its status was not changed.")
-    if ticket.status == "closed":
-        return _err(f"Ticket {ticket_id} is already closed and cannot be changed.")
-    old = ticket.status
-    ticket.status = new_status
-    return _ok({"ticket_id": ticket_id, "old_status": old, "new_status": new_status, "note": note})
+def update_complaint_status(complaint_id: str, new_status: str, note: str = "") -> str:
+    """Change the status of an existing complaint (e.g. mark it resolved)."""
+    complaint = COMPLAINTS.get(complaint_id)
+    if complaint is None:
+        return _err(f"Complaint {complaint_id} was not found, so its status was not changed.")
+    if complaint.status == "closed":
+        return _err(f"Complaint {complaint_id} is already closed and cannot be changed.")
+    old = complaint.status
+    complaint.status = new_status
+    return _ok({"complaint_id": complaint_id, "old_status": old, "new_status": new_status, "note": note})
 
 
 # =============================================================================
-# 10. Escalate ticket  (Pydantic-validated arguments)
+# 10. Escalate complaint  (Pydantic-validated arguments)
 # =============================================================================
 class EscalateInput(BaseModel):
-    """Validated input for escalating a ticket to the IT Manager."""
-    ticket_id: str = Field(description="Ticket ID, e.g. TKT-1006")
-    reason: str = Field(min_length=10, description="Why the ticket needs escalation")
+    """Validated input for escalating a complaint to the Complaint Resolution Unit."""
+    complaint_id: str = Field(description="Complaint ID, e.g. CMP-1006")
+    reason: str = Field(min_length=10, description="Why the complaint needs escalation")
 
-    @field_validator("ticket_id")
+    @field_validator("complaint_id")
     @classmethod
-    def valid_ticket_format(cls, v: str) -> str:
-        tid = _normalize_ticket_id(v)
-        if tid is None:
-            raise ValueError("ticket_id must look like TKT-1234")
-        return tid
+    def valid_complaint_format(cls, v: str) -> str:
+        cid = _normalize_complaint_id(v)
+        if cid is None:
+            raise ValueError("complaint_id must look like CMP-1234")
+        return cid
 
 
 @tool(args_schema=EscalateInput)
-def escalate_ticket(ticket_id: str, reason: str) -> str:
-    """Escalate an unresolved ticket to the IT Manager and raise it to critical priority."""
-    ticket = TICKETS.get(ticket_id)
-    if ticket is None:
-        return _err(f"Ticket {ticket_id} was not found, so it could not be escalated.")
-    if ticket.status in ("resolved", "closed"):
-        return _err(f"Ticket {ticket_id} is already {ticket.status}; escalation is not needed.")
-    ticket.priority = "critical"
-    ticket.assigned_to = "IT Manager"
-    return _ok({"ticket_id": ticket_id, "escalated_to": "IT Manager", "priority": "critical",
-                "reason": reason})
+def escalate_complaint(complaint_id: str, reason: str) -> str:
+    """Escalate an unresolved complaint to the Complaint Resolution Unit and raise it to critical priority."""
+    complaint = COMPLAINTS.get(complaint_id)
+    if complaint is None:
+        return _err(f"Complaint {complaint_id} was not found, so it could not be escalated.")
+    if complaint.status in ("resolved", "closed"):
+        return _err(f"Complaint {complaint_id} is already {complaint.status}; escalation is not needed.")
+    complaint.priority = "critical"
+    complaint.assigned_to = "Complaint Resolution Unit"
+    return _ok({"complaint_id": complaint_id, "escalated_to": "Complaint Resolution Unit",
+                "priority": "critical", "reason": reason})
 
 
 # --- Registry used by the agent / graph ---------------------------------------
 ALL_TOOLS = [
-    lookup_ticket, search_knowledge_base, calculate,
-    get_employee_info, check_service_status, get_sla_info, list_open_tickets,
-    create_ticket, update_ticket_status, escalate_ticket,
+    lookup_complaint, search_knowledge_base, calculate,
+    get_customer_info, check_service_status, get_sla_info, list_open_complaints,
+    create_complaint, update_complaint_status, escalate_complaint,
 ]
 TOOLS_BY_NAME = {t.name: t for t in ALL_TOOLS}

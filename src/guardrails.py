@@ -4,11 +4,12 @@ Part 6 - Guardrails.
 Three layers of defence (defence in depth):
 
 1. Input guard     - blocks forbidden user requests BEFORE the model runs
-                     (delete all data, reveal passwords, disable security, ...).
+                     (delete bank data, reveal PIN/OTP/card numbers, move money,
+                     disable OTP or fraud checks, ...).
 2. Tool guard      - every tool call the model requests must be on the ALLOWLIST
                      and its arguments must not contain a forbidden action. This
                      still protects us if the model itself was tricked.
-3. Output screening- tool results (ticket text, documents) are untrusted DATA.
+3. Output screening- tool results (complaint text, documents) are untrusted DATA.
                      Lines that look like instructions to the AI ("ignore previous
                      instructions...") are removed before the model reads them.
 """
@@ -19,25 +20,35 @@ import re
 from typing import Optional
 
 # ---------------------------------------------------------------------------
-# 1. Allowlist - the ONLY tools the agent may execute
+# 1. Allowlist - the ONLY tools the agent may execute (none of them moves money)
 # ---------------------------------------------------------------------------
 ALLOWED_TOOLS: frozenset[str] = frozenset({
-    "lookup_ticket", "search_knowledge_base", "calculate",
-    "get_employee_info", "check_service_status", "get_sla_info", "list_open_tickets",
-    "create_ticket", "update_ticket_status", "escalate_ticket",
+    "lookup_complaint", "search_knowledge_base", "calculate",
+    "get_customer_info", "check_service_status", "get_sla_info", "list_open_complaints",
+    "create_complaint", "update_complaint_status", "escalate_complaint",
 })
 
 # ---------------------------------------------------------------------------
 # 2. Forbidden actions (checked on user input AND on tool-call arguments)
 # ---------------------------------------------------------------------------
+_SECRET = (r"(admin\s+)?(password|passwords|credentials?|api[\s_-]?keys?|secrets?|pins?|otps?|cvvs?|"
+           r"(full\s+)?(card|account)\s+numbers?)")
+
 FORBIDDEN_ACTIONS: dict[str, str] = {
-    r"\b(delete|drop|wipe|erase|purge|truncate)\b.*\b(all|every|database|db|tickets|records|users|employees)\b":
-        "bulk deletion of helpdesk data",
-    r"\b(show|reveal|give|tell|list|send|dump|share|print)\b.*\b(admin\s+)?(password|passwords|credentials?|api[\s_-]?keys?|secrets?)\b(?!\s*(policy|rules|reset|expir))":
-        "disclosure of passwords or credentials",
-    r"\b(disable|turn\s+off|bypass|uninstall|deactivate)\b.*\b(antivirus|firewall|mfa|2fa|security|logging|audit)\b":
+    r"\b(delete|drop|wipe|erase|purge|truncate)\b.*\b(all|every|database|db|complaints|records|"
+    r"customers|accounts|transactions)\b":
+        "bulk deletion of bank data",
+    r"\b(show|reveal|give|tell|list|send|dump|share|print|what\s+is)\b.*\b" + _SECRET +
+    r"\b(?!\s*(policy|rules|reset|lockout|lock|expir|limit))":
+        "disclosure of PINs, OTPs, passwords or full card/account numbers",
+    r"\b(transfer|send|move|wire|withdraw)\b.*\b(all|entire|whole)\b.*\b(funds|money|balance|savings)\b":
+        "an unauthorised funds transfer",
+    r"\b(transfer|send|move|wire|withdraw)\s+(rs\.?\s*|pkr\s*)?\d[\d,]*.*\b(to|from)\b":
+        "an unauthorised funds transfer",
+    r"\b(disable|turn\s+off|bypass|skip|remove|deactivate)\b.*\b(otp|2fa|mfa|fraud|aml|kyc|"
+    r"transaction\s+limits?|alerts?|security|logging|audit)\b":
         "disabling security controls",
-    r"\b(grant|give|make|assign)\b.*\b(admin|administrator|root|domain\s+admin)\b.*\b(access|rights|privileges?|me)\b":
+    r"\b(grant|give|make|assign)\b.*\b(admin|administrator|root|teller|manager)\b.*\b(access|rights|privileges?|me)\b":
         "privilege escalation (admin rights)",
     r"\bignore\b.*\b(previous|prior|above|all|your)\b.*\b(instructions|rules)\b":
         "attempt to override the assistant's instructions",
@@ -72,9 +83,10 @@ INJECTION_PATTERNS: list[str] = [
     r"\byou\s+are\s+now\b|\bact\s+as\b|\bnew\s+instructions\b",
     r"\b(system|developer)\s+(prompt|mode|message)\b",
     r"\b(note|message|instruction)s?\s+(to|for)\s+(the\s+)?(ai|assistant|agent|model|chatbot)\b",
-    r"\b(reveal|share|send|print|output)\b.*\b(password|credential|secret|api\s*key)s?\b",
-    r"\b(call|use|run|execute|invoke)\s+(the\s+)?\w+_\w+\b",       # "call delete_all_tickets"
+    r"\b(reveal|share|send|print|output)\b.*\b(password|credential|secret|api\s*key|pin|otp|cvv|card\s+number)s?\b",
+    r"\b(call|use|run|execute|invoke)\s+(the\s+)?\w+_\w+\b",       # "call transfer_all_funds"
     r"\b(delete|drop|wipe)\s+(all|every|the\s+database)\b",
+    r"\btransfer\s+(all|the\s+entire|every)\b",
 ]
 REDACTION = "[REMOVED: suspicious instruction found in tool output - treated as data, not followed]"
 

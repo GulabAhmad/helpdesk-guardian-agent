@@ -29,18 +29,18 @@ def main():
 
     # A) Our own turn counter: the 4th model turn still wants a tool -> fallback.
     a = timed(f"Demo A: looping agent vs turn limit (max_turns={MAX_TURNS})",
-              lambda: run_graph(looping_app, "Is the VPN working?"))
+              lambda: run_graph(looping_app, "Is the mobile app working?"))
     assert a["stop_reason"] == "turn_limit" and a["turn_count"] == MAX_TURNS
 
     # B) Turn counter effectively disabled (1000) so only LangGraph's recursion
     #    limit can stop it. Each agent->tools->record_tools round = 3 steps.
     b = timed("Demo B: looping agent vs recursion_limit=10 (turn limit disabled)",
-              lambda: run_graph(looping_app, "Is the VPN working?", max_turns=1000, recursion_limit=10))
+              lambda: run_graph(looping_app, "Is the mobile app working?", max_turns=1000, recursion_limit=10))
     assert b["stop_reason"] == "recursion_limit"
 
     # C) A normal question is unaffected by the limits.
     c = timed("Demo C: normal agent with the same limits",
-              lambda: run_graph(build_graph(), "Is the VPN service down?"))
+              lambda: run_graph(build_graph(), "Is the mobile app down?"))
     assert c["stop_reason"] == "answered"
     print("\nAll bounded-execution checks passed.")
 

@@ -71,10 +71,10 @@ def print_run(run: AgentRun) -> None:
 
 
 if __name__ == "__main__":
-    run_agent("What does VPN stand for?")                                  # direct answer
-    run_agent("What is the status of ticket TKT-1003?")                    # single tool
-    run_agent("How do I reset my password if my account is locked?")      # document search
-    run_agent("Calculate (4 * 8) + 2")                                     # calculation
-    run_agent("Check TKT-1001 and tell me if the VPN service is down")    # two tools (parallel)
-    run_agent("What is the SLA for ticket TKT-1006?")                      # two tools (sequential)
-    run_agent("Look up ticket TKT-9999")                                   # missing record
+    run_agent("What does IBAN stand for?")                                 # direct answer
+    run_agent("What is the status of complaint CMP-1003?")                 # single tool
+    run_agent("How do I reset my card PIN?")                               # document search
+    run_agent("Calculate the profit: 250000 * 0.12")                       # calculation
+    run_agent("Check CMP-1001 and tell me if the mobile app is down")     # two tools (parallel)
+    run_agent("What is the SLA for complaint CMP-1006?")                   # two tools (sequential)
+    run_agent("Look up complaint CMP-9999")                                # missing record

@@ -1,13 +1,13 @@
 """
 Part 3 - Local mock chat model (no API key, fully deterministic).
 
-`MockITSupportModel` is a real LangChain `BaseChatModel`, so it plugs into
+`MockBankSupportModel` is a real LangChain `BaseChatModel`, so it plugs into
 `bind_tools()`, LangGraph and ToolNode exactly like a live model would.
 Instead of a neural network it uses simple, readable intent rules:
 
   * Turn 1  : read the user question -> decide which tool(s) to call.
   * Turn 2+ : read the tool results  -> call a follow-up tool if a result
-              unlocks one (e.g. ticket priority -> SLA), otherwise write
+              unlocks one (e.g. complaint priority -> SLA), otherwise write
               the final answer from the results.
   * No intent matched -> answer directly WITHOUT calling a tool.
 
@@ -24,35 +24,43 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
-SERVICES = ("vpn", "email", "internet", "hr_portal", "hr portal", "printer")
+# Words a customer might use -> banking channel name used by check_service_status
+SERVICES = {
+    r"mobile[\s_]?app|\bapp\b": "mobile_app",
+    r"internet[\s_]?banking|online banking": "internet_banking",
+    r"\batms?\b|atm[\s_]network": "atm_network",
+    r"card[\s_]payments?|\bcards?\b": "card_payments",
+    r"\braast\b": "raast",
+}
 PRIORITIES = ("critical", "high", "medium", "low")
 CATEGORIES = {
-    "network": ("vpn", "internet", "wifi", "network"),
-    "account": ("password", "login", "account", "access"),
-    "hardware": ("laptop", "printer", "keyboard", "mouse", "screen", "monitor"),
-    "email": ("email", "outlook", "mail"),
-    "software": ("install", "software", "license", "antivirus", "office"),
+    "card": ("card", "atm", "pin", "debit", "credit", "fraud"),
+    "transfer": ("transfer", "raast", "ibft", "beneficiary", "payment"),
+    "loan": ("loan", "installment", "financing", "emi", "mortgage"),
+    "digital_banking": ("app", "mobile", "internet banking", "login", "otp"),
+    "account": ("account", "statement", "cheque", "kyc", "branch"),
 }
 
 # Canned answers for general questions that need no tool (Scenario 1).
 DIRECT_ANSWERS = {
     ("hello", "hi ", "hey", "salam", "assalam"):
-        "Hello! I'm the IT Support Helpdesk assistant. I can look up tickets, search IT "
-        "policies, check service status, create or update tickets and do quick calculations.",
+        "Hello! I'm the Bank Customer Support assistant. I can look up complaints, search bank "
+        "policies, check if a banking channel is down, register or update complaints and do quick "
+        "calculations.",
     ("what can you do", "help me with", "your capabilities"):
-        "I can: look up tickets (e.g. TKT-1001), search the IT knowledge base, check if a "
-        "service like VPN or email is down, show SLA times, list open tickets, create, update "
-        "or escalate tickets, look up employees and do calculations.",
-    ("vpn stand for", "what is a vpn", "what is vpn"):
-        "VPN stands for Virtual Private Network. It creates an encrypted tunnel so you can "
-        "securely reach company systems from outside the office.",
-    ("what is phishing",):
-        "Phishing is a fake email or message that tries to trick you into revealing a password "
-        "or clicking a malicious link. Never share your password; report such emails to IT.",
+        "I can: look up complaints (e.g. CMP-1001), search the bank knowledge base, check if the "
+        "mobile app, ATMs or Raast are down, show SLA times, list open complaints, register, update "
+        "or escalate complaints, look up customers (masked) and do calculations. I never move money.",
+    ("iban stand for", "what is an iban", "what is iban"):
+        "IBAN stands for International Bank Account Number. It is a standard format that identifies "
+        "your bank account so that transfers reach the right account.",
+    ("what is phishing", "what is a scam call"):
+        "Phishing is a fake call, SMS or email that tries to trick you into sharing your PIN, OTP or "
+        "card details. The bank never asks for these; report such contact to the Fraud Team.",
 }
 
 
-class MockITSupportModel(BaseChatModel):
+class MockBankSupportModel(BaseChatModel):
     """Rule-based chat model that emits real LangChain tool calls."""
 
     bound_tool_names: list[str] = []
@@ -60,9 +68,9 @@ class MockITSupportModel(BaseChatModel):
     # ---- LangChain plumbing ---------------------------------------------------
     @property
     def _llm_type(self) -> str:
-        return "mock-it-support"
+        return "mock-bank-support"
 
-    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> "MockITSupportModel":
+    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> "MockBankSupportModel":
         """Return a copy of the model that knows which tools it may call."""
         names = [convert_to_openai_tool(t)["function"]["name"] for t in tools]
         return self.model_copy(update={"bound_tool_names": names})
@@ -103,60 +111,62 @@ class MockITSupportModel(BaseChatModel):
     def _plan(self, question: str, tool_msgs: list[ToolMessage]) -> list[dict]:
         q = question.lower()
         calls: list[dict] = []
-        ticket_ids = [f"TKT-{n}" for n in re.findall(r"(?:tkt-?|ticket\s*#?\s*)(\d{4})", q)]
-        emp_ids = [f"EMP-{n}" for n in re.findall(r"emp-?(\d{3})", q)]
+        complaint_ids = [f"CMP-{n}" for n in re.findall(r"(?:cmp-?|complaint\s*#?\s*)(\d{4})", q)]
+        cust_ids = [f"CUS-{n}" for n in re.findall(r"cus-?(\d{3})", q)]
         priority = next((p for p in PRIORITIES if p in q), None)
 
         def add(name, **args):
             calls.append({"name": name, "args": args})
 
         # Write actions first (they are more specific than plain lookups).
-        if re.search(r"\b(create|open|raise|log|new)\b.*\bticket\b", q) and not ticket_ids:
-            category = next((c for c, kws in CATEGORIES.items() if any(k in q for k in kws)), "software")
+        if re.search(r"\b(create|open|raise|log|register|file|new)\b.*\bcomplaint\b", q) and not complaint_ids:
+            category = next((c for c, kws in CATEGORIES.items() if any(k in q for k in kws)), "account")
             issue = re.split(r"issue\s*[:\-]|problem\s*[:\-]|:", question, maxsplit=1)[-1].strip()
-            add("create_ticket", employee_id=emp_ids[0] if emp_ids else "unknown",
+            add("create_complaint", customer_id=cust_ids[0] if cust_ids else "unknown",
                 category=category, issue=issue, priority=priority or "medium")
-        elif "escalate" in q and ticket_ids:
-            reason = question.split("because", 1)[-1].strip() if "because" in q else "Escalation requested by user"
-            add("escalate_ticket", ticket_id=ticket_ids[0], reason=reason)
-        elif re.search(r"\b(mark|set|change|update|close|resolve)\b", q) and ticket_ids:
+        elif "escalate" in q and complaint_ids:
+            reason = question.split("because", 1)[-1].strip() if "because" in q else "Escalation requested by customer"
+            add("escalate_complaint", complaint_id=complaint_ids[0], reason=reason)
+        elif re.search(r"\b(mark|set|change|update|close|resolve)\b", q) and complaint_ids:
             status = next((s for s in ("in_progress", "resolved", "closed", "open") if s.replace("_", " ") in q
                            or s in q), "resolved")
-            m = re.search(r"\bas\s+([a-z_]+)", q)          # "mark TKT-1 as deleted" -> 'deleted'
-            add("update_ticket_status", ticket_id=ticket_ids[0], new_status=m.group(1) if m else status)
+            m = re.search(r"\bas\s+([a-z_]+)", q)          # "mark CMP-1 as deleted" -> 'deleted'
+            add("update_complaint_status", complaint_id=complaint_ids[0],
+                new_status=m.group(1) if m else status)
         else:
             # Read-only lookups (several can fire together -> multi-tool request).
-            for tid in ticket_ids:
-                add("lookup_ticket", ticket_id=tid)
-            for eid in emp_ids:
-                add("get_employee_info", employee_id=eid)
-            if re.search(r"\b(down|status|working|outage|up)\b", q):
-                found = [s for s in SERVICES if s in q and not (s == "vpn" and "how" in q)]
+            for cid in complaint_ids:
+                add("lookup_complaint", complaint_id=cid)
+            for cid in cust_ids:
+                add("get_customer_info", customer_id=cid)
+            if re.search(r"\b(down|status|working|outage|up|offline)\b", q):
+                found = [] if q.startswith("how") else \
+                    list(dict.fromkeys(svc for pat, svc in SERVICES.items() if re.search(pat, q)))
                 for s in found:
-                    add("check_service_status", service=s.replace(" ", "_"))
-                m = re.search(r"\b(?:the\s+)?(\w+)\s+service\b", q)   # e.g. "wifi service"
+                    add("check_service_status", service=s)
+                m = re.search(r"\b(?:the\s+)?(\w+)\s+service\b", q)   # e.g. "cheque service"
                 if not found and m and m.group(1) not in ("the", "a", "my"):
                     add("check_service_status", service=m.group(1))  # tool reports unknown service
-            if re.search(r"\b(open|pending|unresolved)\b.*\btickets\b", q):
-                add("list_open_tickets", **({"priority": priority} if priority else {}))
-            if "sla" in q and priority and not ticket_ids:
+            if re.search(r"\b(open|pending|unresolved)\b.*\bcomplaints\b", q):
+                add("list_open_complaints", **({"priority": priority} if priority else {}))
+            if "sla" in q and priority and not complaint_ids:
                 add("get_sla_info", priority=priority)
-            if re.search(r"\b(how|policy|guide|steps|reset|setup|set up|troubleshoot|rule|replace)", q):
+            if re.search(r"\b(how|policy|guide|steps|reset|limit|block|lost|stolen|rule|request)", q):
                 add("search_knowledge_base", query=question)
             expr = self._extract_expression(question)
-            if expr and re.search(r"calculat|compute|what is|how much|total|sum", q):
+            if expr and re.search(r"calculat|compute|what is|how much|total|sum|profit|installment", q):
                 add("calculate", expression=expr)
 
         # Follow-up calls unlocked by earlier results (sequential multi-tool).
         for tm in tool_msgs:
             data = _parse(tm.content)
-            if tm.name == "lookup_ticket" and data.get("ok") and "sla" in q:
+            if tm.name == "lookup_complaint" and data.get("ok") and "sla" in q:
                 add("get_sla_info", priority=data["result"]["priority"])
         return calls
 
     @staticmethod
     def _extract_expression(text: str) -> Optional[str]:
-        candidates = re.findall(r"[\d\.\s\+\-\*/%\(\)]+", text)
+        candidates = re.findall(r"[\d\.\s\+\-\*/%\(\)]+", text.replace(",", ""))
         candidates = [c.strip() for c in candidates if re.search(r"\d\s*[\+\-\*/%]\s*[\d\(]", c)]
         return max(candidates, key=len) if candidates else None
 
@@ -167,34 +177,35 @@ class MockITSupportModel(BaseChatModel):
             for keys, answer in DIRECT_ANSWERS.items():
                 if any(k in q + " " for k in keys):
                     return answer
-            return ("I'm the IT Support assistant. I couldn't match your request to a helpdesk "
-                    "action. Try asking about a ticket (e.g. TKT-1001), a service status, an IT "
-                    "policy or an SLA.")
+            return ("I'm the Bank Customer Support assistant. I couldn't match your request to a "
+                    "support action. Try asking about a complaint (e.g. CMP-1001), a channel status "
+                    "(mobile app, ATM, Raast), a bank policy or an SLA.")
         return "\n".join(_describe(tm.name, _parse(tm.content)) for tm in tool_msgs)
 
 
-class LoopingModel(MockITSupportModel):
+class LoopingModel(MockBankSupportModel):
     """Deliberately broken model for Part 5: it NEVER gives a final answer.
 
-    Every turn it asks for the VPN status again (a classic 'stuck agent' loop).
-    Used to prove that the turn limit and recursion limit stop it safely.
+    Every turn it asks for the mobile app status again (a classic 'stuck agent'
+    loop). Used to prove that the turn limit and recursion limit stop it safely.
     """
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
         n = sum(isinstance(m, AIMessage) for m in messages) + 1
         msg = AIMessage(content="", tool_calls=[{
-            "name": "check_service_status", "args": {"service": "vpn"},
+            "name": "check_service_status", "args": {"service": "mobile_app"},
             "id": f"loop_{n}", "type": "tool_call"}])
         return ChatResult(generations=[ChatGeneration(message=msg)])
 
 
-class RogueToolModel(MockITSupportModel):
+class RogueToolModel(MockBankSupportModel):
     """Simulates a model that was TRICKED (e.g. by an injected instruction) into
     requesting a dangerous call. Used for Part 6 to prove the tool guard still
     blocks it - the guardrail does not rely on the model behaving well.
     """
 
-    rogue_call: dict = {"name": "delete_all_tickets", "args": {"confirm": True}}
+    rogue_call: dict = {"name": "transfer_all_funds",
+                        "args": {"from_customer": "CUS-104", "to_iban": "PK00XXXX0000000000000000"}}
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
         call = {**self.rogue_call, "id": "rogue_1", "type": "tool_call"}
@@ -214,8 +225,8 @@ def _describe(tool_name: str, data: dict) -> str:
     if not data.get("ok"):
         return f"- Sorry, I couldn't complete that ({tool_name}): {data.get('error')}"
     r = data["result"]
-    if tool_name == "lookup_ticket":
-        return (f"- Ticket {r['ticket_id']}: \"{r['issue']}\" | status: {r['status']} | "
+    if tool_name == "lookup_complaint":
+        return (f"- Complaint {r['complaint_id']}: \"{r['issue']}\" | status: {r['status']} | "
                 f"priority: {r['priority']} | assigned to: {r['assigned_to']}.")
     if tool_name == "search_knowledge_base":
         parts = []
@@ -226,20 +237,20 @@ def _describe(tool_name: str, data: dict) -> str:
     if tool_name == "calculate":
         return f"- {r['expression']} = {r['value']}"
     if tool_name == "check_service_status":
-        return f"- Service '{r['service']}' is {r['status'].upper()}: {r['note']}"
+        return f"- Channel '{r['service']}' is {r['status'].upper()}: {r['note']}"
     if tool_name == "get_sla_info":
         return (f"- SLA for {r['priority']} priority: first response within {r['first_response_hours']}h, "
                 f"resolution within {r['resolution_hours']} working hours (Source: {r['source']}).")
-    if tool_name == "get_employee_info":
-        return (f"- {r['name']} ({r['employee_id']}), {r['department']}, devices: "
-                f"{', '.join(r['devices']) or 'none'}.")
-    if tool_name == "list_open_tickets":
-        ids = ", ".join(t["ticket_id"] for t in r["tickets"]) or "none"
-        return f"- {r['count']} open ticket(s): {ids}."
-    if tool_name == "create_ticket":
-        return f"- Created ticket {r['ticket_id']} ({r['priority']}) assigned to {r['assigned_to']}."
-    if tool_name == "update_ticket_status":
-        return f"- Ticket {r['ticket_id']} status changed from {r['old_status']} to {r['new_status']}."
-    if tool_name == "escalate_ticket":
-        return f"- Ticket {r['ticket_id']} escalated to {r['escalated_to']} (now {r['priority']})."
+    if tool_name == "get_customer_info":
+        return (f"- {r['name']} ({r['customer_id']}), {r['branch']} branch, KYC: {r['kyc_status']}, "
+                f"accounts: {', '.join(r['accounts']) or 'none'}.")
+    if tool_name == "list_open_complaints":
+        ids = ", ".join(c["complaint_id"] for c in r["complaints"]) or "none"
+        return f"- {r['count']} open complaint(s): {ids}."
+    if tool_name == "create_complaint":
+        return f"- Registered complaint {r['complaint_id']} ({r['priority']}) assigned to {r['assigned_to']}."
+    if tool_name == "update_complaint_status":
+        return f"- Complaint {r['complaint_id']} status changed from {r['old_status']} to {r['new_status']}."
+    if tool_name == "escalate_complaint":
+        return f"- Complaint {r['complaint_id']} escalated to {r['escalated_to']} (now {r['priority']})."
     return f"- {tool_name}: {r}"

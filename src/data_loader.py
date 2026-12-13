@@ -1,9 +1,13 @@
 """
 Part 1 - Environment & domain data.
 
-Loads the synthetic IT-helpdesk data (tickets, employees, service status) and the
-knowledge documents. Every record is validated with a Pydantic model at load time,
-so bad data fails fast with a clear message instead of breaking a tool later.
+Loads the synthetic bank customer-support data (complaints, customers, channel
+status) and the knowledge documents. Every record is validated with a Pydantic
+model at load time, so bad data fails fast with a clear message instead of
+breaking a tool later.
+
+Privacy by design: customer records only store MASKED account numbers and phone
+numbers (last digits only), so no tool can ever return a full number.
 """
 from __future__ import annotations
 
@@ -21,13 +25,13 @@ DOCS_DIR = PROJECT_ROOT / "docs"
 # Shared value sets (reused later by the tools for validation)
 Priority = Literal["low", "medium", "high", "critical"]
 Status = Literal["open", "in_progress", "resolved", "closed"]
-Category = Literal["network", "account", "hardware", "email", "software"]
+Category = Literal["card", "account", "transfer", "loan", "digital_banking"]
 
 
 # --- Pydantic schemas for the records ----------------------------------------
-class Ticket(BaseModel):
-    ticket_id: str = Field(pattern=r"^TKT-\d{4}$")
-    employee_id: str = Field(pattern=r"^EMP-\d{3}$")
+class Complaint(BaseModel):
+    complaint_id: str = Field(pattern=r"^CMP-\d{4}$")
+    customer_id: str = Field(pattern=r"^CUS-\d{3}$")
     category: Category
     issue: str = Field(min_length=5)
     priority: Priority
@@ -36,12 +40,14 @@ class Ticket(BaseModel):
     created_at: str
 
 
-class Employee(BaseModel):
-    employee_id: str = Field(pattern=r"^EMP-\d{3}$")
+class Customer(BaseModel):
+    customer_id: str = Field(pattern=r"^CUS-\d{3}$")
     name: str
-    department: str
+    branch: str
     email: str
-    devices: list[str] = []
+    phone: str = Field(pattern=r"\*")          # must be masked
+    accounts: list[str] = []                   # masked account numbers only
+    kyc_status: Literal["verified", "pending", "expired"]
 
 
 class ServiceStatus(BaseModel):
@@ -61,18 +67,18 @@ def _read_json(name: str):
         return json.load(f)
 
 
-def load_tickets() -> dict[str, Ticket]:
-    """Return tickets keyed by ticket_id."""
-    return {t["ticket_id"]: Ticket(**t) for t in _read_json("tickets.json")}
+def load_complaints() -> dict[str, Complaint]:
+    """Return complaints keyed by complaint_id."""
+    return {c["complaint_id"]: Complaint(**c) for c in _read_json("complaints.json")}
 
 
-def load_employees() -> dict[str, Employee]:
-    """Return employees keyed by employee_id."""
-    return {e["employee_id"]: Employee(**e) for e in _read_json("employees.json")}
+def load_customers() -> dict[str, Customer]:
+    """Return customers keyed by customer_id."""
+    return {c["customer_id"]: Customer(**c) for c in _read_json("customers.json")}
 
 
 def load_services() -> dict[str, ServiceStatus]:
-    """Return service status keyed by service name (vpn, email, ...)."""
+    """Return banking channel status keyed by name (mobile_app, atm_network, ...)."""
     return {k: ServiceStatus(**v) for k, v in _read_json("services.json").items()}
 
 
@@ -87,14 +93,14 @@ def load_documents() -> list[KnowledgeDoc]:
 
 
 # In-memory "database" shared by all tools (mutable so create/update tools work).
-TICKETS = load_tickets()
-EMPLOYEES = load_employees()
+COMPLAINTS = load_complaints()
+CUSTOMERS = load_customers()
 SERVICES = load_services()
 DOCUMENTS = load_documents()
 
 
 if __name__ == "__main__":
-    print(f"Tickets:   {len(TICKETS)}")
-    print(f"Employees: {len(EMPLOYEES)}")
-    print(f"Services:  {len(SERVICES)}")
-    print(f"Documents: {len(DOCUMENTS)} -> {[d.source for d in DOCUMENTS]}")
+    print(f"Complaints: {len(COMPLAINTS)}")
+    print(f"Customers:  {len(CUSTOMERS)}")
+    print(f"Services:   {len(SERVICES)}")
+    print(f"Documents:  {len(DOCUMENTS)} -> {[d.source for d in DOCUMENTS]}")
